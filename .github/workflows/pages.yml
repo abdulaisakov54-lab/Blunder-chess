@@ -36,6 +36,7 @@ jobs:
           cp "$JS_FILE" ./stockfish-19-lite-single.js
           cp "$WASM_FILE" ./stockfish-19-lite-single.wasm
           test -s ./stockfish-19-lite-single.js && test -s ./stockfish-19-lite-single.wasm
+          rm -rf engine-package stockfish-19.0.1.tgz
       - name: Upload site
         uses: actions/upload-pages-artifact@v3
         with:
