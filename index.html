@@ -113,5 +113,6 @@ $('soundToggle').onchange=()=>{soundEnabled=$('soundToggle').checked;toast(sound
 $('hintsToggle').onchange=()=>{hintsEnabled=$('hintsToggle').checked;render();};$('autoBotToggle').onchange=()=>{autoBotEnabled=$('autoBotToggle').checked;};
 function playMoveSound(){if(!soundEnabled)return;try{const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;audioCtx=audioCtx||new AC();const o=audioCtx.createOscillator(),g=audioCtx.createGain();o.connect(g);g.connect(audioCtx.destination);o.frequency.value=520;g.gain.setValueAtTime(.035,audioCtx.currentTime);g.gain.exponentialRampToValueAtTime(.001,audioCtx.currentTime+.09);o.start();o.stop(audioCtx.currentTime+.1);}catch(e){}}
 try{const th=localStorage.getItem('bc_theme');if(th){$('boardTheme').value=th;if(th!=='classic')boardEl.classList.add('theme-'+th)}const co=localStorage.getItem('bc_coords');if(co==='0'){$('coordsToggle').checked=false;boardEl.classList.add('no-coords')}const so=localStorage.getItem('bc_sound');if(so==='1'){$('soundToggle').checked=true;soundEnabled=true}}catch(e){}
-\nrender();
+
+render();
 </script></body></html>
