@@ -49,30 +49,85 @@ const glyph={wp:'♙',wn:'♘',wb:'♗',wr:'♖',wq:'♕',wk:'♔',bp:'♟',bn:'
 function startEngine(){
  if(worker||engineReady)return;
  let stage='создание Worker';
+ let handshakeTimer=null;
+ let selfTestStarted=false;
  try{
   worker=new Worker(new URL('./stockfish-19-asm.js',document.baseURI));
   const active=worker;
-  let handshakeTimer=setTimeout(()=>failEngine('Тайм-аут: Stockfish не прислал uciok за 15 секунд'),15000);
   function failEngine(message){
-   clearTimeout(handshakeTimer);engineReady=false;
+   clearTimeout(handshakeTimer);
+   engineReady=false;
    try{active.terminate()}catch(_){}
    if(worker===active)worker=null;
    $('engineStatus').textContent='Ошибка Stockfish: '+message;
-   $('playState').textContent='Не удалось запустить движок. Подробность: '+message;
+   $('playState').textContent='Движок не прошёл проверку: '+message;
    if(waiter){clearTimeout(waiter.timer);waiter.reject(new Error(message));waiter=null;}
   }
+  function armTimeout(ms,message){
+   clearTimeout(handshakeTimer);
+   handshakeTimer=setTimeout(()=>failEngine(message),ms);
+  }
+  armTimeout(15000,'тайм-аут ожидания uciok');
   active.onmessage=e=>{
-   const line=String(e.data);
-   if(line==='uciok'){clearTimeout(handshakeTimer);stage='ожидание readyok';handshakeTimer=setTimeout(()=>failEngine('Тайм-аут: движок не прислал readyok; проверь загрузку WASM'),20000);active.postMessage('isready');}
-   if(line==='readyok'){clearTimeout(handshakeTimer);engineReady=true;$('engineStatus').textContent='Stockfish 19 · готов';$('playState').textContent=playVsEngine?'Компьютер готов к игре.':'Движок загружен. Можно начинать игру.';}
-   if(waiter&&line.startsWith('info ')){const m=line.match(/score (cp|mate) (-?\\d+)/);if(m)waiter.score={type:m[1],value:Number(m[2])};const d=line.match(/depth (\\d+)/);if(d)waiter.depth=Number(d[1]);}
-   if(waiter&&line.startsWith('bestmove ')){const w=waiter;waiter=null;clearTimeout(w.timer);w.resolve({best:line.split(/\\s+/)[1],score:w.score,depth:w.depth||0});}
+   const line=String(e.data).trim();
+   if(line==='uciok'){
+    if(stage!=='ожидание uciok')return;
+    stage='ожидание readyok';
+    $('engineStatus').textContent='Stockfish: проверка готовности…';
+    armTimeout(15000,'тайм-аут ожидания readyok');
+    active.postMessage('isready');
+    return;
+   }
+   if(line==='readyok'){
+    if(stage!=='ожидание readyok')return;
+    stage='самопроверка bestmove';
+    selfTestStarted=true;
+    $('engineStatus').textContent='Stockfish: тестирую расчёт хода…';
+    $('playState').textContent='Проверяю, что движок действительно умеет считать ход.';
+    armTimeout(20000,'получен readyok, но движок не выдал тестовый bestmove');
+    active.postMessage('position startpos');
+    active.postMessage('go depth 1');
+    return;
+   }
+   if(line.startsWith('info ')){
+    if(waiter){
+     const scoreMatch=line.match(/score (cp|mate) (-?\d+)/);
+     if(scoreMatch)waiter.score={type:scoreMatch[1],value:Number(scoreMatch[2])};
+     const depthMatch=line.match(/depth (\d+)/);
+     if(depthMatch)waiter.depth=Number(depthMatch[1]);
+    }
+    return;
+   }
+   if(line.startsWith('bestmove ')){
+    const best=line.split(/\s+/)[1];
+    if(stage==='самопроверка bestmove'){
+     clearTimeout(handshakeTimer);
+     if(!best||best==='(none)'||best==='0000'||!/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(best)){
+      failEngine('тестовый поиск вернул некорректный ход: '+(best||'пусто'));
+      return;
+     }
+     stage='готов';
+     engineReady=true;
+     $('engineStatus').textContent='Stockfish 19 · проверен, готов';
+     $('playState').textContent=playVsEngine?'Компьютер готов к игре.':'Движок прошёл тестовый поиск и готов.';
+     return;
+    }
+    if(waiter){
+     const w=waiter;waiter=null;clearTimeout(w.timer);
+     w.resolve({best:best,score:w.score,depth:w.depth||0});
+    }
+   }
   };
-  active.onerror=e=>failEngine('Worker error на этапе '+stage+': '+(e.message||'скрипт или WASM не загрузился')+' ('+(e.filename||'неизвестный файл')+':'+(e.lineno||'?')+')');
+  active.onerror=e=>failEngine('ошибка Worker: '+(e.message||'не удалось выполнить скрипт')+' ('+(e.filename||'worker')+':'+(e.lineno||'?')+')');
   active.onmessageerror=()=>failEngine('ошибка передачи сообщения от Worker');
   $('engineStatus').textContent='Загрузка Stockfish 19 ASM…';
+  stage='ожидание uciok';
   active.postMessage('uci');
- }catch(e){worker=null;engineReady=false;$('engineStatus').textContent='Ошибка Stockfish: '+(e.message||String(e));$('playState').textContent='Ошибка запуска: '+(e.message||String(e));}
+ }catch(e){
+  worker=null;engineReady=false;
+  $('engineStatus').textContent='Ошибка Stockfish: '+(e.message||String(e));
+  $('playState').textContent='Ошибка запуска: '+(e.message||String(e));
+ }
 }
 async function waitEngine(){startEngine();for(let i=0;i<80&&!engineReady;i++)await new Promise(r=>setTimeout(r,250));if(!engineReady)throw new Error($('engineStatus').textContent||'Stockfish не загрузился. Проверь соединение и обнови страницу.');}function engineGo(fen,depth=12){return new Promise((resolve,reject)=>{if(!engineReady||!worker){reject(new Error('Движок ещё загружается'));return;}if(waiter){reject(new Error('Движок занят другим анализом'));return;}const w={resolve,reject,score:null,depth:0,timer:null};w.timer=setTimeout(()=>{if(waiter===w){waiter=null;reject(new Error('Stockfish не ответил за 60 секунд'));}},60000);waiter=w;worker.postMessage('position fen '+fen);worker.postMessage('go depth '+depth);});}
 function addChat(name,msg,me=false){const el=document.createElement('div');el.className='chat-msg'+(me?' me':'');const b=document.createElement('b');b.textContent=name;const t=document.createElement('span');t.textContent=msg;el.append(b,t);$('chatLog').append(el);$('chatLog').scrollTop=$('chatLog').scrollHeight;}function botName(){return $('botPersonality').value==='joker'?'Тролль':$('botPersonality').value==='coach'?'Тренер':$('botPersonality').value==='grandmaster'?'Гроссмейстер':'Борис';}function botComment(kind,san=''){const p=$('botPersonality').value;let msg;if(kind==='move'){msg=game.in_checkmate()?'Мат. Хорошая партия!':game.in_check()?'Осторожно, шах! Теперь королю нужно спасаться.':p==='joker'?'Ха, посмотрим, что ты придумаешь дальше.':p==='coach'?'Следи за развитием фигур и безопасностью короля.':'Продолжаем. Твой ход.';}else{msg=game.in_check()?'Шах! Я атакую твоего короля.':game.in_checkmate()?'Мат! Спасибо за партию.':p==='joker'?'Я только разминаюсь. Не зевай!':p==='coach'?'Я сыграл '+san+'. Подумай, какие угрозы появились.':'Я сыграл '+san+'. Твой ход!';}addChat(botName(),msg);}
