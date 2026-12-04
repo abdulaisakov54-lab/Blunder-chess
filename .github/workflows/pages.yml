@@ -30,11 +30,15 @@ jobs:
           npm pack stockfish@19.0.1 --silent
           mkdir -p engine-package
           tar -xzf stockfish-19.0.1.tgz -C engine-package
-          JS_FILE=$(find engine-package -type f -name 'stockfish-19-asm.js' -print -quit)
+          JS_FILE=$(find engine-package -type f -name 'stockfish-19-lite-single.js' -print -quit)
+          WASM_FILE=$(find engine-package -type f -name 'stockfish-19-lite-single.wasm' -print -quit)
           test -n "$JS_FILE"
-          cp "$JS_FILE" ./stockfish-19-asm.js
-          test -s ./stockfish-19-asm.js
-          rm -f ./stockfish-19-lite-single.js ./stockfish-19-lite-single.wasm
+          test -n "$WASM_FILE"
+          cp "$JS_FILE" ./stockfish-19-lite-single.js
+          cp "$WASM_FILE" ./stockfish-19-lite-single.wasm
+          test -s ./stockfish-19-lite-single.js
+          test -s ./stockfish-19-lite-single.wasm
+          rm -f ./stockfish-19-asm.js
           rm -rf engine-package stockfish-19.0.1.tgz
       - name: Upload site
         uses: actions/upload-pages-artifact@v3
